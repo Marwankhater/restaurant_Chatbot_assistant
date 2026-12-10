@@ -7,6 +7,7 @@ never replaced by a default.
 
 from __future__ import annotations
 
+import functools
 import logging
 import sys
 from datetime import date, time
@@ -18,6 +19,9 @@ from rasa_sdk.events import AllSlotsReset, EventType, FollowupAction, SlotSet
 from rasa_sdk.executor import CollectingDispatcher
 from rasa_sdk.types import DomainDict
 
+# The action server's own imports (`rasa_sdk`) resolve without this; `restaurant`, the booking
+# domain the actions translate into, is a sibling package next to this one, not on sys.path
+# otherwise, since there is no installable package here (see the Dockerfile and docker-compose).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from restaurant.booking import BookingError, BookingService, Problem
@@ -32,15 +36,11 @@ from restaurant.parsing import (
 
 log = logging.getLogger(__name__)
 
-_service: BookingService | None = None
 
-
+@functools.cache
 def service() -> BookingService:
     """One booking service per action-server process, created on first use."""
-    global _service
-    if _service is None:
-        _service = BookingService()
-    return _service
+    return BookingService()
 
 
 ARABIC_DAYS = ("الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
