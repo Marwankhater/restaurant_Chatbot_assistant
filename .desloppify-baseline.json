@@ -1,0 +1,10 @@
+{
+ "global_mutable_config::actions/actions.py::_service": 1,
+ "orphaned::tools/desloppify_gate.py": 1,
+ "smells::actions/actions.py::import_path_mutation": 1,
+ "smells::restaurant/parsing.py::high_cyclomatic_complexity": 1,
+ "smells::tools/desloppify_gate.py::annotation_quality": 1,
+ "smells::tools/desloppify_gate.py::sys_exit_in_library": 1,
+ "smells::tools/desloppify_gate.py::unsafe_file_write": 1,
+ "smells::tools/test_desloppify_gate.py::import_path_mutation": 1
+}
