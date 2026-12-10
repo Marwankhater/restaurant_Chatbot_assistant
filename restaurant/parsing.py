@@ -103,7 +103,8 @@ def _date_from_relative_words(value: str, today: date) -> date | None:
     return None
 
 
-def _date_from_iso(value: str, today: date) -> date | None:  # `today` unused; same shape as the other parsers
+def _date_from_iso(value: str, _today: date) -> date | None:
+    """Same (value, today) shape as the other date parsers; an ISO date needs no "today" to resolve."""
     if match := re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", value):
         try:
             return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
