@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from desloppify_gate import compare, open_findings  # noqa: E402
+from desloppify_gate import compare, open_findings
 
 
 def state(*keys, status="open"):
@@ -16,11 +16,16 @@ def state(*keys, status="open"):
 
 with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)
-    (d / "state-python.json").write_text(json.dumps(state(
-        "security::a.py::security::log_sensitive::a.py::230",
-        "security::a.py::security::log_sensitive::a.py::240",
-        "structural::b.py",
-    )), encoding="utf-8")
+    (d / "state-python.json").write_text(
+        json.dumps(
+            state(
+                "security::a.py::security::log_sensitive::a.py::230",
+                "security::a.py::security::log_sensitive::a.py::240",
+                "structural::b.py",
+            )
+        ),
+        encoding="utf-8",
+    )
     (d / "state-typescript.json").write_text(json.dumps(state("smells::c.ts::x", status="fixed")), encoding="utf-8")
     found = open_findings(d)
 
