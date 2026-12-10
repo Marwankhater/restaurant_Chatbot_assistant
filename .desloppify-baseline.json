@@ -1,7 +1,6 @@
 {
  "orphaned::tools/desloppify_gate.py": 1,
  "smells::actions/actions.py::import_path_mutation": 1,
- "smells::restaurant/parsing.py::vestigial_parameter": 1,
  "smells::tools/desloppify_gate.py::annotation_quality": 1,
  "smells::tools/desloppify_gate.py::sys_exit_in_library": 1,
  "smells::tools/desloppify_gate.py::unsafe_file_write": 1,
