@@ -74,3 +74,6 @@ credentials.yml
 *.dat
 *.db
 *.sqlite3
+# desloppify local state (the baseline it is checked against is committed)
+.desloppify/
+scorecard.png

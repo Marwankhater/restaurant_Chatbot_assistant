@@ -15,7 +15,7 @@ from .conftest import NOW
 
 @pytest.fixture(autouse=True)
 def booking(service: BookingService, monkeypatch: pytest.MonkeyPatch) -> BookingService:
-    monkeypatch.setattr(acts, "_service", service)
+    monkeypatch.setattr(acts, "service", lambda: service)
     return service
 
 

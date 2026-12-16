@@ -96,19 +96,24 @@ def _future_year(day: int, month: int, today: date) -> date | None:
     return None
 
 
-def parse_date(text: str | None, today: date) -> date | None:
-    """Relative days, weekday names (the next one, today included), '25/12', '2026-12-25', '25 ديسمبر'."""
-    value = normalize(text)
-    if not value:
-        return None
+def _date_from_relative_words(value: str, today: date) -> date | None:
     for offset, words in _RELATIVE:
         if any(normalize(w) in value for w in words):
             return today + timedelta(days=offset)
+    return None
+
+
+def _date_from_iso(value: str, _today: date) -> date | None:
+    """Same (value, today) shape as the other date parsers; an ISO date needs no "today" to resolve."""
     if match := re.search(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", value):
         try:
             return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
         except ValueError:
             return None
+    return None
+
+
+def _date_from_slash(value: str, today: date) -> date | None:
     if match := re.search(r"\b(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?\b", value):
         day, month, year = int(match.group(1)), int(match.group(2)), match.group(3)
         if year:
@@ -117,11 +122,19 @@ def parse_date(text: str | None, today: date) -> date | None:
             except ValueError:
                 return None
         return _future_year(day, month, today)
+    return None
+
+
+def _date_from_month_name(value: str, today: date) -> date | None:
     for month, names in MONTHS.items():
         for name in names:
             pattern = rf"\b(\d{{1,2}})\s*{re.escape(normalize(name))}\b|\b{re.escape(normalize(name))}\s*(\d{{1,2}})\b"
             if match := re.search(pattern, value):
                 return _future_year(int(match.group(1) or match.group(2)), month, today)
+    return None
+
+
+def _date_from_weekday(value: str, today: date) -> date | None:
     next_week = any(w in value for w in ("الجاي", "القادم", "المقبل", "next"))
     for weekday, names in WEEKDAYS.items():
         if any(re.search(rf"(^|\s){re.escape(normalize(n))}($|\s)", value) for n in names):
@@ -129,6 +142,26 @@ def parse_date(text: str | None, today: date) -> date | None:
             if next_week and ahead == 0:
                 ahead = 7
             return today + timedelta(days=ahead)
+    return None
+
+
+_DATE_PARSERS = (
+    _date_from_relative_words,
+    _date_from_iso,
+    _date_from_slash,
+    _date_from_month_name,
+    _date_from_weekday,
+)
+
+
+def parse_date(text: str | None, today: date) -> date | None:
+    """Relative days, weekday names (the next one, today included), '25/12', '2026-12-25', '25 ديسمبر'."""
+    value = normalize(text)
+    if not value:
+        return None
+    for parser in _DATE_PARSERS:
+        if (result := parser(value, today)) is not None:
+            return result
     return None
 
 
@@ -151,6 +184,48 @@ _PM = (
 _AM = ("صباحا", "صباح", "الصبح", "ص", "الفجر", "فجرا", "فجر", "am", "a.m", "morning")
 
 
+def _match_hour_minute(value: str) -> re.Match[str] | None:
+    """A digit time ('8:30', '8pm') or, failing that, a spelled-out hour word up to twelve."""
+    if match := re.search(r"\b(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(am|pm|a\.m|p\.m)?\b", value):
+        return match
+    for word, number in _WORD_TO_NUMBER.items():
+        if number <= 12 and re.search(rf"(^|\s|ال){re.escape(word)}($|\s)", value):
+            return re.match(r"(\d+)", str(number))
+    return None
+
+
+def _apply_minute_phrase(value: str, hour: int, minute: int) -> tuple[int, int]:
+    """'الا ربع' (quarter to), 'ونص' (half past) or 'وربع' (quarter past), if the text has one."""
+    if "الا ربع" in value or "quarter to" in value:
+        return hour - 1, 45
+    if "ونص" in value or "و نص" in value or "والنصف" in value or "half past" in value:
+        return hour, 30
+    if "وربع" in value or "و ربع" in value or "quarter past" in value:
+        return hour, 15
+    return hour, minute
+
+
+def _read_meridiem(value: str, suffix: str | None) -> tuple[bool, bool]:
+    """Whether the text marks the hour am or pm, by suffix ('pm') or by word ('مساءً', 'tonight')."""
+    words = set(re.findall(r"[\w.]+", value))
+    am = bool(suffix and suffix.startswith("a")) or any((w in words) if " " not in w else (w in value) for w in _AM)
+    pm = bool(suffix and suffix.startswith("p")) or any((w in words) if " " not in w else (w in value) for w in _PM)
+    return am, pm
+
+
+def _resolve_bare_hour(hour: int, minute: int, am: bool, pm: bool, opens: time, last_seating: time) -> int:
+    """A 1-12 hour with no marker reads as the one inside opening hours; 'pm'/'am' settle it directly."""
+    if pm and hour < 12:
+        return hour + 12
+    if am and hour == 12:
+        return 0
+    if am or pm:
+        return hour
+    candidates = [hour, hour + 12] if hour < 12 else [hour]
+    inside = [h for h in candidates if opens <= time(h % 24, minute) <= last_seating]
+    return inside[0] if inside else candidates[-1] % 24
+
+
 def parse_time(text: str | None, opens: time = time(12), last_seating: time = time(22)) -> time | None:
     """'8', '8:30', '٨ مساءً', '9 بالليل', '8 ونص', '9 الا ربع', '20:00', '8pm'.
 
@@ -159,38 +234,18 @@ def parse_time(text: str | None, opens: time = time(12), last_seating: time = ti
     value = normalize(text)
     if not value:
         return None
-    match = re.search(r"\b(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*(am|pm|a\.m|p\.m)?\b", value)
+    match = _match_hour_minute(value)
     if not match:
-        for word, number in _WORD_TO_NUMBER.items():
-            if re.search(rf"(^|\s|ال){re.escape(word)}($|\s)", value) and number <= 12:
-                match = re.match(r"(\d+)", str(number))
-                break
-        if not match:
-            return None
+        return None
     hour = int(match.group(1))
     minute = int(match.group(2)) if match.lastindex and match.lastindex >= 2 and match.group(2) else 0
-    if "الا ربع" in value or "quarter to" in value:
-        hour, minute = hour - 1, 45
-    elif "ونص" in value or "و نص" in value or "والنصف" in value or "half past" in value:
-        minute = 30
-    elif "وربع" in value or "و ربع" in value or "quarter past" in value:
-        minute = 15
+    hour, minute = _apply_minute_phrase(value, hour, minute)
     if hour > 23 or minute > 59 or hour < 0:
         return None
-    words = set(re.findall(r"[\w.]+", value))
     suffix = match.group(3) if match.re.groups >= 3 else None
-    pm = bool(suffix and suffix.startswith("p")) or any((w in words) if " " not in w else (w in value) for w in _PM)
-    am = bool(suffix and suffix.startswith("a")) or any((w in words) if " " not in w else (w in value) for w in _AM)
+    am, pm = _read_meridiem(value, suffix)
     if hour <= 12:
-        if pm and hour < 12:
-            hour += 12
-        elif am and hour == 12:
-            hour = 0
-        elif not am and not pm:
-            # No marker: prefer the reading that falls inside opening hours.
-            candidates = [hour, hour + 12] if hour < 12 else [hour]
-            inside = [h for h in candidates if opens <= time(h % 24, minute) <= last_seating]
-            hour = inside[0] if inside else candidates[-1] % 24
+        hour = _resolve_bare_hour(hour, minute, am, pm, opens, last_seating)
     return time(hour, minute)
 
 
